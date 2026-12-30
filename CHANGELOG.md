@@ -8,6 +8,8 @@
 - `terraform-local.sh` + `terraform/floci_override.tf`: runs the lab foundation against Floci on a throwaway copy.
 - `bridge/cloudtrail_to_eventbridge.py`: forwards Floci CloudTrail `LookupEvents` history to EventBridge and emits synthetic console-login events; unit tests in `playground/podman/tests/`.
 - `synth/` + `synth.sh`: synthetic data machine (`oob-synth` container on `floci-net`) generating findings for every detector, login baselines, S3 exports/audit/screenshots, CloudWatch log streams, SNS/SQS messages, CloudTrail-shaped EventBridge events and `/oob/synth/last-run`; wired into `up.sh`/`down.sh`/`status.sh`/`logs.sh`/`verify.sh`/`purge.sh`; 20 unit tests.
+- `up-again.sh`: one-command restart after `down.sh` — stack up, Terraform foundation against Floci, synth restart, verification. `terraform-local.sh` now pauses `oob-synth` and clears existing Floci `/aws/oob/*` log groups before apply/destroy so Terraform owns them.
+- `scripts/deploy-aws.sh` + `docs/real-use.md`: real AWS deployment wrapper (preflight, Terraform, CDK bootstrap/deploy) and end-to-end implementation steps for own-account use.
 - `vms/`: rootless QEMU/KVM cloud-init VM lifecycle (Ubuntu 24.04/22.04, Debian 12) with checksum-verified downloads and no admin/sudo.
 
 ### Lab fixes found while testing against Floci

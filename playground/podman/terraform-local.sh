@@ -58,6 +58,31 @@ empty_log_bucket() {
   fi
 }
 
+# The synthetic data machine creates /aws/oob/* log groups when they are missing.
+# Terraform owns those groups (retention + KMS key), so pause synth and clear any
+# existing copies before apply/destroy; restart synth afterwards.
+SYNTH_WAS_RUNNING=0
+pause_synth() {
+  if container_running "$OOB_SYNTH_CONTAINER"; then
+    SYNTH_WAS_RUNNING=1
+    "$OOB_DIR/synth.sh" stop >/dev/null 2>&1 || true
+  fi
+}
+resume_synth() {
+  if [[ "$SYNTH_WAS_RUNNING" -eq 1 ]]; then
+    "$OOB_DIR/synth.sh" start >/dev/null 2>&1 || warn "could not restart the synth container; run ./synth.sh start"
+  fi
+}
+clear_lab_log_groups() {
+  local group
+  for group in /aws/oob/lab-host /aws/oob/ssm; do
+    if aws --endpoint-url "$OOB_ENDPOINT" --region "$OOB_REGION" logs delete-log-group \
+        --log-group-name "$group" >/dev/null 2>&1; then
+      log "removed existing Floci log group $group so Terraform can own it"
+    fi
+  done
+}
+
 case "$CMD" in
   init)
     tf_init
@@ -68,12 +93,25 @@ case "$CMD" in
     terraform -chdir="$TFDIR" plan -input=false -no-color "${TF_VAR_ARGS[@]}" "$@"
     ;;
   apply)
+    pause_synth
+    clear_lab_log_groups
     tf_init
-    terraform -chdir="$TFDIR" apply -auto-approve -input=false -no-color "${TF_VAR_ARGS[@]}" "$@"
+    if terraform -chdir="$TFDIR" apply -auto-approve -input=false -no-color "${TF_VAR_ARGS[@]}" "$@"; then
+      resume_synth
+    else
+      resume_synth
+      die "terraform apply failed (state kept in $TFDIR)"
+    fi
     ;;
   destroy)
+    pause_synth
     empty_log_bucket
-    terraform -chdir="$TFDIR" destroy -auto-approve -input=false -no-color "${TF_VAR_ARGS[@]}" "$@"
+    if terraform -chdir="$TFDIR" destroy -auto-approve -input=false -no-color "${TF_VAR_ARGS[@]}" "$@"; then
+      resume_synth
+    else
+      resume_synth
+      die "terraform destroy failed (state kept in $TFDIR)"
+    fi
     ;;
   output)
     terraform -chdir="$TFDIR" output -no-color "$@"

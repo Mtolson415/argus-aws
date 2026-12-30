@@ -40,6 +40,13 @@ cd playground/podman
 
 Common invocations:
 
+After `./down.sh`, bring everything back with:
+
+```bash
+./up-again.sh        # up.sh + terraform-local.sh apply + synth + verify.sh
+./up-again.sh --no-terraform   # only start containers/GUIs
+```
+
 ```bash
 ./install.sh --help
 ./install.sh --yes --vms            # include VM cloud images
@@ -143,11 +150,12 @@ Notes:
 
 ```bash
 ./terraform-local.sh apply      # copies ../../terraform + lab/ to $OOB_DATA_DIR/terraform-local, adds the override, applies
+./up-again.sh                    # restart stack after down.sh + Terraform apply + verify
 ./terraform-local.sh output
 ./terraform-local.sh destroy    # empties the log bucket (Object Lock versions) then destroys
 ```
 
-`terraform/floci_override.tf` points every AWS service used by the lab at `http://127.0.0.1:4566`
+`terraform-local.sh` pauses `oob-synth` and clears existing Floci `/aws/oob/*` log groups before apply/destroy so Terraform can own them (the synthetic generator then keeps writing to the Terraform-managed groups). `terraform/floci_override.tf` points every AWS service used by the lab at `http://127.0.0.1:4566`
 and uses test credentials. It deliberately does **not** set `skip_requesting_account_id` so
 the provider resolves the 12-digit account ID via STS for `aws_budgets_budget`.
 
@@ -206,7 +214,7 @@ versions.lock               pinned image/tool versions
 images/images.txt           profile|image list (core, extras, soc, synth)
 lib/common.sh               logging, config loading, podman socket/elevation helpers
 install.sh                  idempotent installer (plan, packages, tools, images, start, verify)
-up.sh down.sh status.sh logs.sh gui.sh verify.sh purge.sh
+up.sh up-again.sh down.sh status.sh logs.sh gui.sh verify.sh purge.sh
 bridge/cloudtrail_to_eventbridge.py  CloudTrail history -> EventBridge + synthetic console logins
 terraform-local.sh          Terraform wrapper for Floci
 terraform/floci_override.tf provider endpoint override

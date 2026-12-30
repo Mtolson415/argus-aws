@@ -30,11 +30,15 @@ cd argus-aws/playground/podman
 
 Expect `verify: 18 checks passed` and three loopback GUIs: portal at `http://127.0.0.1:8088/`, Floci Web Console at `http://127.0.0.1:4500/`, and DynamoDB Admin at `http://127.0.0.1:8001/`. The `oob-synth` container starts populating findings, logs, S3 objects and EventBridge events. To stop the containers while keeping data: `./down.sh`. To remove everything the playground created (containers, network, volume, images and `$OOB_DATA_DIR`): `./purge.sh --yes`.
 
+After `./down.sh`, `./up-again.sh` restarts the stack, deploys the lab's Terraform foundation against Floci and verifies it.
+
 Verified on Fedora 45 with rootless Podman 6.2.1. Known rootless limits: Floci cannot run nftables security-group enforcement, privileged systemd EC2 guests, EBS block attach, or SSM Session Manager S3/CloudWatch logging; see [playground/podman/README.md](playground/podman/README.md).
 
 ### AWS account — operator step (runbook)
 
-Requires an AWS account, Terraform ≥ 1.6, AWS CLI v2, Python ≥ 3.11, Node.js with the CDK CLI, and the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html). This path has not been executed end-to-end in this repository; follow [docs/runbook.md](docs/runbook.md).
+Requires an AWS account, Terraform ≥ 1.6, AWS CLI v2, Python ≥ 3.11, Node.js with the CDK CLI, and the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html). This path has not been executed end-to-end in this repository; follow [docs/runbook.md](docs/runbook.md) or the step-by-step [docs/real-use.md](docs/real-use.md).
+
+Or run the deployment wrapper from the repository root — `./scripts/deploy-aws.sh` performs preflight checks, runs Terraform, bootstraps and deploys CDK, and prints next steps.
 
 ```sh
 cd terraform
@@ -119,10 +123,10 @@ Full mapping, telemetry and tuning notes: [docs/detections.md](docs/detections.m
 | `lab/` | Runtime files injected by cloud-init: bootstrap, mock PiKVM (mTLS HTTPS API), OpenSSL PKI scripts, hardened systemd unit, CloudWatch agent config. |
 | `cdk/` | Python CDK detection stack: 3 Lambdas, 2 DynamoDB tables, SNS topic, 8 EventBridge rules, scheduled compliance scan. |
 | `detections/` | 7 Sigma rules plus the HID-proxy correlator and synthetic sample events. |
-| `scripts/` | Own-account attack simulations (`scripts/attack/`), operator port-forward helper, teardown and bucket-empty helpers. |
+| `scripts/` | Own-account attack simulations (`scripts/attack/`), `deploy-aws.sh` deployment wrapper, operator port-forward helper, teardown and bucket-empty helpers. |
 | `playground/podman/` | Rootless Podman local AWS playground: installer, Floci + Web Console + DynamoDB Admin + portal, `oob-synth` synthetic data machine, CloudTrail→EventBridge bridge, `terraform-local.sh`, rootless QEMU/KVM VMs. |
 | `tests/`, `playground/podman/tests/` | 62 unit tests: Lambda classification, login baseline, compliance checks, HID correlation, Sigma structure, bridge and synthetic-data generators. |
-| `docs/` | Architecture, STRIDE threat model, ADRs, runbook, cost, detection catalog, writeup, evidence templates. |
+| `docs/` | Architecture, STRIDE threat model, ADRs, real-use steps, runbook, cost, detection catalog, writeup, evidence templates. |
 
 ## Local playground
 
@@ -173,6 +177,7 @@ CI is [`.github/workflows/ci.yml`](.github/workflows/ci.yml). Evidence capture t
 - [Architecture](docs/architecture.md) — components, trust boundaries, data flows, production variant
 - [Threat model](docs/threat-model.md) — STRIDE, assets, control and detection mapping
 - [Decisions (ADRs)](docs/decisions.md) — network design, OSS substitutes, Terraform/CDK ownership, mock PiKVM, single-account limits
+- [Real-use steps](docs/real-use.md) — clone to running lab in your own AWS account, scripted deploy, operator MFA, detection tests, teardown
 - [Runbook](docs/runbook.md) — deploy, operator MFA setup, mTLS access, break-glass, attack simulations, teardown
 - [Cost](docs/cost.md) — operating costs and optional upgrades
 - [Detections](docs/detections.md) — detector catalog, telemetry and tuning

@@ -1,0 +1,33 @@
+title: IAM Privilege Escalation via Policy Attachment or Write
+id: 6f2b6f0e-3d5a-4c1e-9a41-0b6f1a7c0002
+status: experimental
+description: Detects IAM policy attach/write operations commonly abused to escalate privileges.
+references:
+  - https://attack.mitre.org/techniques/T1098/
+author: Michael A. Tolson
+date: 2026-12-30
+tags:
+  - attack.persistence
+  - attack.privilege-escalation
+  - attack.t1098
+logsource:
+  product: aws
+  service: cloudtrail
+detection:
+  selection:
+    eventSource: iam.amazonaws.com
+    eventName:
+      - AttachUserPolicy
+      - AttachRolePolicy
+      - AttachGroupPolicy
+      - PutUserPolicy
+      - PutRolePolicy
+      - PutGroupPolicy
+      - CreatePolicyVersion
+      - SetDefaultPolicyVersion
+      - AddUserToGroup
+      - UpdateAssumeRolePolicy
+  condition: selection
+falsepositives:
+  - Infrastructure-as-code pipelines applying reviewed IAM changes
+level: high

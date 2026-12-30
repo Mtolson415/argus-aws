@@ -1,0 +1,38 @@
+[
+  {
+    "ts": "2026-12-30T12:00:00Z",
+    "host": "lab-host",
+    "event_type": "usb_device_attached",
+    "vendor_id": "046d",
+    "product_id": "c52b",
+    "device_class": "HID",
+    "device_description": "Logitech USB Receiver",
+    "allowlisted": true
+  },
+  {
+    "ts": "2026-12-30T12:01:00Z",
+    "host": "lab-host",
+    "event_type": "network_egress",
+    "remote_ip": "198.51.100.10",
+    "remote_port": 443,
+    "process": "unknown-relay"
+  },
+  {
+    "ts": "2026-12-30T12:05:00Z",
+    "host": "lab-host",
+    "event_type": "usb_device_attached",
+    "vendor_id": "1d6b",
+    "product_id": "0104",
+    "device_class": "HID",
+    "device_description": "Unknown composite HID (simulated IP-KVM)",
+    "allowlisted": false
+  },
+  {
+    "ts": "2026-12-30T12:05:18Z",
+    "host": "lab-host",
+    "event_type": "network_egress",
+    "remote_ip": "203.0.113.50",
+    "remote_port": 443,
+    "process": "kvm-relay"
+  }
+]

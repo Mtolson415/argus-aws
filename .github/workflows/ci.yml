@@ -1,0 +1,60 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  python-and-shell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install CDK and test dependencies
+        run: pip install -r cdk/requirements-dev.txt
+
+      - name: Byte-compile Python
+        run: python -m compileall -q lab detections cdk scripts tests
+
+      - name: Shell syntax check
+        run: |
+          for f in lab/bootstrap.sh lab/pki/gen-pki.sh lab/pki/issue-client.sh scripts/*.sh scripts/attack/*.sh; do
+            bash -n "$f"
+          done
+
+      - name: Unit tests
+        run: python -m pytest -q tests
+
+      - name: HID correlation simulation
+        run: python scripts/attack/simulate_hid_proxy_event.py
+
+      - name: CDK synth
+        run: |
+          cd cdk
+          CDK_OUTDIR=cdk.out python app.py
+
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Format check
+        run: terraform fmt -check -recursive terraform
+
+      - name: Validate
+        run: |
+          cd terraform
+          terraform init -backend=false -input=false -no-color
+          terraform validate -no-color

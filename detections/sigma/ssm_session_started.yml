@@ -1,0 +1,24 @@
+title: SSM Session Manager Session Started
+id: 6f2b6f0e-3d5a-4c1e-9a41-0b6f1a7c0004
+status: experimental
+description: Detects SSM Session Manager StartSession calls; baseline expected operator principals and alert on others.
+references:
+  - https://attack.mitre.org/techniques/T1078/
+author: Michael A. Tolson
+date: 2026-12-30
+tags:
+  - attack.lateral-movement
+  - attack.t1078
+logsource:
+  product: aws
+  service: cloudtrail
+detection:
+  selection:
+    eventSource: ssm.amazonaws.com
+    eventName: StartSession
+  filter_expected_operator:
+    userIdentity.arn|contains: '/lab/oob-operator'
+  condition: selection and not filter_expected_operator
+falsepositives:
+  - Authorized incident responders or automation using another documented principal
+level: medium

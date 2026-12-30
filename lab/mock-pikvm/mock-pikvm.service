@@ -1,0 +1,36 @@
+[Unit]
+Description=OOB lab mock PiKVM appliance API (mTLS)
+Documentation=https://github.com/Mtolson415/aws-oob-detection-lab
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=oob
+Group=oob
+Environment=OOB_MOCK_HOST=127.0.0.1
+Environment=OOB_MOCK_PORT=8443
+Environment=OOB_PKI_DIR=/opt/oob/pki
+Environment=OOB_AUDIT_LOG=/var/log/oob/mock-pikvm.log
+ExecStart=/usr/bin/python3 /opt/oob/mock-pikvm/mock_pikvm.py
+Restart=on-failure
+RestartSec=5
+
+# Hardening: the service only needs localhost networking and write access to its audit log.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/var/log/oob
+CapabilityBoundingSet=
+AmbientCapabilities=
+LockPersonality=true
+MemoryDenyWriteExecute=true
+
+[Install]
+WantedBy=multi-user.target

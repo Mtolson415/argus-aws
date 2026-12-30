@@ -1,0 +1,33 @@
+title: Unrecognized USB HID Composite Device Attached
+id: 6f2b6f0e-3d5a-4c1e-9a41-0b6f1a7c0007
+status: experimental
+description: >
+  Detects a new external HID-class USB device that is not on the peripheral allowlist
+  (e.g. a rogue composite USB HID / IP-KVM proxy). Correlate with subsequent new outbound
+  connections on the same host (see detections/correlation/hid_proxy_correlator.py).
+references:
+  - https://attack.mitre.org/techniques/T1200/
+author: Michael A. Tolson
+date: 2026-12-30
+tags:
+  - attack.initial-access
+  - attack.t1200
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 6416
+  selection_hid:
+    ClassName|contains: HIDClass
+  filter_allowlisted:
+    DeviceDescription|contains:
+      - Logitech
+      - Dell
+      - Microsoft
+      - Lenovo
+      - HP
+  condition: selection and selection_hid and not filter_allowlisted
+falsepositives:
+  - Newly issued keyboards, mice, or docking stations before the allowlist is updated
+level: medium

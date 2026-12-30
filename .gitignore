@@ -1,0 +1,31 @@
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+terraform.tfvars
+bootstrap/terraform.tfstate*
+
+# CDK
+cdk/cdk.out/
+cdk.out/
+*.egg-info/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Operator material (never commit certs, keys, or local evidence)
+*.pem
+*.key
+*.crt
+operator-client/
+evidence-local/
+.env
+.DS_Store

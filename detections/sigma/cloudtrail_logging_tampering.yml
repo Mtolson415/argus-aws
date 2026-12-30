@@ -1,0 +1,26 @@
+title: CloudTrail Logging Tampering
+id: 6f2b6f0e-3d5a-4c1e-9a41-0b6f1a7c0003
+status: experimental
+description: Detects attempts to stop, delete, or weaken CloudTrail logging.
+references:
+  - https://attack.mitre.org/techniques/T1562/008/
+author: Michael A. Tolson
+date: 2026-12-30
+tags:
+  - attack.defense-evasion
+  - attack.t1562.008
+logsource:
+  product: aws
+  service: cloudtrail
+detection:
+  selection:
+    eventSource: cloudtrail.amazonaws.com
+    eventName:
+      - StopLogging
+      - DeleteTrail
+      - UpdateTrail
+      - PutEventSelectors
+  condition: selection
+falsepositives:
+  - Approved logging changes performed by the security team through change management
+level: critical

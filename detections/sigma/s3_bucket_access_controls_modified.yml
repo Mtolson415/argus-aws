@@ -1,0 +1,27 @@
+title: S3 Bucket Access Controls Modified
+id: 6f2b6f0e-3d5a-4c1e-9a41-0b6f1a7c0005
+status: experimental
+description: Detects changes to S3 bucket policies, ACLs, or public access block settings.
+references:
+  - https://attack.mitre.org/techniques/T1530/
+author: Michael A. Tolson
+date: 2026-12-30
+tags:
+  - attack.collection
+  - attack.exfiltration
+  - attack.t1530
+logsource:
+  product: aws
+  service: cloudtrail
+detection:
+  selection:
+    eventSource: s3.amazonaws.com
+    eventName:
+      - PutBucketPolicy
+      - DeleteBucketPolicy
+      - DeletePublicAccessBlock
+      - PutBucketAcl
+  condition: selection
+falsepositives:
+  - Reviewed data-engineering or security changes to bucket access
+level: high

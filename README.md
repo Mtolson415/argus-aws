@@ -1,15 +1,57 @@
+<p><a href="docs/architecture.md"><img src="docs/helix.png" alt="aws-oob-detection-lab — out-of-band management and detection lab by Michael Tolson" width="132"></a></p>
+
+[Quick start](#quick-start) · [Design](#design) · [Local playground](#local-playground) · [Verification](#verification) · [Docs](#docs) · [Maintenance](#maintenance)
+
 # aws-oob-detection-lab
 
-A defensive AWS security lab that **builds a hardened, no-inbound-ports out-of-band (OOB) management plane** and then **proves it can detect abuse of the same control plane**.
+**Operate a hardened out-of-band control plane — then prove its misuse is caught.**
 
-- **Project A — OOB management architecture:** a cloud-hosted EC2 "lab host" running a mock PiKVM/IP-KVM appliance behind mutual TLS, reachable only through AWS Systems Manager (SSM) Session Manager, with an OpenSSL internal CA, IAM least-privilege operator access, CloudTrail + Object Lock logging, and encrypted Session Manager logs.
-- **Project B — Detection lab:** EventBridge → Lambda detections on CloudTrail management events, a DynamoDB evidence store, SNS alerting, a scheduled compliance scan, Sigma rules, and own-account attack simulations that prove each detection fires.
+A defensive AWS security lab for cloud security engineers and reviewers. Two halves ship together: a zero-inbound-ports out-of-band (OOB) management plane built with Terraform, and the detection layer for it built with AWS CDK for Python, EventBridge, Lambda, DynamoDB, SNS and Sigma. A rootless Podman playground runs the Terraform foundation, GUIs, a synthetic data machine and real cloud-init VMs locally, without an AWS account.
 
-> **Authorized use only.** Everything here targets lab resources in **your own AWS account**. The attack simulations only create/remove IAM test artifacts, briefly toggle your own lab logging/access settings (and restore them), start a session to your own instance, and generate synthetic telemetry. No employer, third-party, or production environment is involved. See [SECURITY.md](SECURITY.md).
+**Status** · v0.2.0 · single-account AWS lab (us-east-1, free-tier oriented) with a Linux/rootless Podman local playground. The Terraform foundation and local playground are verified here; the live AWS `terraform apply` and `cdk deploy` remain an operator step in the [runbook](docs/runbook.md).
 
----
+> [!WARNING]
+> **Before setup · own-account lab only.** Everything here targets lab resources in **your own AWS account**; do not run it against an employer, third-party, or production environment. The attack simulations create and remove IAM test artifacts, stop your lab CloudTrail logging for about five seconds, remove the log bucket's public-access block for about five seconds (both restored by `trap`), open a short SSM session and generate synthetic telemetry. Teardown empties the Object-Locked bucket using `GOVERNANCE` bypass. The local playground binds all GUIs and services to `127.0.0.1`; host package installation uses `PRIV_CMD=admin` (falling back to `sudo` if absent) and VMs never elevate. See [SECURITY.md](SECURITY.md).
 
-## Architecture
+## Quick start
+
+### Local playground — no AWS account (verified)
+
+Requires Linux with rootless Podman, Python 3.11+ and Node.js; QEMU/KVM is needed only for the optional VMs. No Docker daemon and no admin/sudo are required when the host packages are already present.
+
+```sh
+git clone https://github.com/Mtolson415/aws-oob-detection-lab.git
+cd aws-oob-detection-lab/playground/podman
+./install.sh --yes
+./gui.sh
+```
+
+Expect `verify: 18 checks passed` and three loopback GUIs: portal at `http://127.0.0.1:8088/`, Floci Web Console at `http://127.0.0.1:4500/`, and DynamoDB Admin at `http://127.0.0.1:8001/`. The `oob-synth` container starts populating findings, logs, S3 objects and EventBridge events. To stop the containers while keeping data: `./down.sh`. To remove everything the playground created (containers, network, volume, images and `$OOB_DATA_DIR`): `./purge.sh --yes`.
+
+Verified on Fedora 45 with rootless Podman 6.2.1. Known rootless limits: Floci cannot run nftables security-group enforcement, privileged systemd EC2 guests, EBS block attach, or SSM Session Manager S3/CloudWatch logging; see [playground/podman/README.md](playground/podman/README.md).
+
+### AWS account — operator step (runbook)
+
+Requires an AWS account, Terraform ≥ 1.6, AWS CLI v2, Python ≥ 3.11, Node.js with the CDK CLI, and the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html). This path has not been executed end-to-end in this repository; follow [docs/runbook.md](docs/runbook.md).
+
+```sh
+cd terraform
+cp terraform.tfvars.example terraform.tfvars   # optionally set alert_email
+terraform init && terraform apply
+
+cd ../cdk
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+npm install -g aws-cdk
+export CDK_DEFAULT_REGION=us-east-1
+export ALERT_EMAIL="you@example.com"   # optional SNS email subscription
+npx aws-cdk bootstrap "aws://$(aws sts get-caller-identity --query Account --output text)/us-east-1"
+cdk deploy
+```
+
+Expect Terraform outputs for the lab host, log bucket and trail, then CDK outputs for the alert topic, findings tables and Lambda names. Undo with `scripts/teardown.sh` (CDK destroy → empties the Object-Locked bucket → Terraform destroy). Free-tier economics are documented in [docs/cost.md](docs/cost.md): ~$1/month with the optional KMS key, plus public IPv4 while the host runs.
+
+## Design
 
 ```mermaid
 flowchart TB
@@ -42,166 +84,106 @@ flowchart TB
   FN --> SNS
 ```
 
-**Access path:** operator (MFA) → SSM Session Manager → port-forward to `127.0.0.1:8443` on the lab host → `curl` with a client certificate signed by the lab CA → mock PiKVM API. No SSH, no inbound security group rules, no public listener on the mock appliance.
+**One operator request.** The operator obtains MFA-derived temporary credentials and starts an SSM Session Manager port-forward to `127.0.0.1:8443` on the lab host. The SSM agent opens an outbound WebSocket, so the security group still has zero ingress rules. A `curl` call then presents a client certificate signed by the lab CA; the mock PiKVM service checks mutual TLS and the client CN allowlist, logs every request (including `403` rejections) as JSONL to CloudWatch Logs, and Session Manager streams the transcript to CloudWatch Logs and the Object-Locked S3 bucket.
 
-**Detection path:** CloudTrail management events → EventBridge (default bus, free) → Lambda → DynamoDB findings (90-day TTL) + SNS email. A daily Lambda runs free-tier compliance checks. Sigma rules in [`detections/sigma/`](detections/sigma) mirror the EventBridge rules and add the hardware-angle USB HID rule.
+**Detection path.** CloudTrail management events reach EventBridge on the default bus; rules invoke Lambda handlers that write normalized findings to DynamoDB (`oob-lab-findings`, 90-day TTL) and publish to SNS. A stateful `login_anomaly` handler keeps a per-user source-IP baseline, and a daily `compliance_scan` checks trail logging, S3 public access, internet-facing admin ports and root MFA. Seven Sigma rules mirror the API/console detections and add the hardware-angle USB HID rule.
 
----
+**Failure path.** If SSM is unavailable, the bootstrap-created `oob-breakglass` account plus EC2 Serial Console is the documented recovery route ([docs/runbook.md](docs/runbook.md)). The detection stack stays independent of the foundation: Terraform owns networking, IAM, CloudTrail, S3, KMS, SSM and EC2; CDK owns EventBridge, Lambda, DynamoDB and SNS; Terraform publishes a one-way `/oob/lab/*` SSM parameter contract that CDK resolves at deploy time.
 
-## Detection coverage
+**Key decision and cost.** For the free-tier lab the host sits in a public subnet with an Internet Gateway and a security group that declares no ingress rules; NAT Gateway (~$32/month) and three VPC interface endpoints (~$22/month) would break the free-tier goal. The trade-off is a public IPv4 billed while the instance runs (~$3.65/month if left on; $0 while stopped). The production reference design moves to private subnets with SSM interface endpoints, a real PiKVM dialing outbound, `step-ca`, GuardDuty/Security Hub/Config and a separate log-archive account. Every cost-driven substitution is recorded in [docs/decisions.md](docs/decisions.md).
 
-| Detector | What it catches | Rule / handler | Sigma rule | Attack sim |
+### Detection coverage
+
+| Detector | What it catches | Rule / handler | Sigma rule | Own-account simulation |
 |---|---|---|---|---|
 | `OOB-AUTH-001` | Root console sign-in (success or failure) | `RuleRootConsoleLogin` → `notify_finding` | `root_console_login.yml` | manual (root) |
 | `OOB-AUTH-002` | Console login from a new source IP within 1h (impossible-travel proxy) | `RuleConsoleLoginAnomaly` → `login_anomaly` | — | `06_console_login_anomaly.md` |
 | `OOB-IAM-001` | IAM access key created | `RuleIamAccessKeyOrLoginProfileCreated` → `notify_finding` | `iam_access_key_or_login_profile_created.yml` | `01_iam_access_key_created.sh` |
 | `OOB-IAM-002` | Console login profile created/modified | same rule | same file | manual |
 | `OOB-IAM-003` | IAM policy attach/write (privilege escalation path) | `RuleIamPrivilegeEscalationPolicyWrite` → `notify_finding` | `iam_privilege_escalation_policy_write.yml` | `02_iam_privesc_admin_attach.sh` |
-| `OOB-LOG-001` | CloudTrail StopLogging/DeleteTrail/UpdateTrail/PutEventSelectors | `RuleCloudTrailTampering` → `notify_finding` | `cloudtrail_logging_tampering.yml` | `03_cloudtrail_tamper.sh` |
+| `OOB-LOG-001` | CloudTrail StopLogging / DeleteTrail / UpdateTrail / PutEventSelectors | `RuleCloudTrailTampering` → `notify_finding` | `cloudtrail_logging_tampering.yml` | `03_cloudtrail_tamper.sh` |
 | `OOB-SSM-001` | SSM Session Manager `StartSession` | `RuleSsmSessionStarted` → `notify_finding` | `ssm_session_started.yml` | `05_ssm_session_started.sh` |
-| `OOB-S3-001` | Bucket policy/ACL/public-access-block changes | `RuleS3BucketAccessControlsModified` → `notify_finding` | `s3_bucket_access_controls_modified.yml` | `04_s3_public_access_block_deleted.sh` |
+| `OOB-S3-001` | Bucket policy / ACL / public-access-block changes | `RuleS3BucketAccessControlsModified` → `notify_finding` | `s3_bucket_access_controls_modified.yml` | `04_s3_public_access_block_deleted.sh` |
 | `OOB-USB-001` | Unknown USB HID attached, then new outbound egress within 5 min | `detections/correlation/hid_proxy_correlator.py` | `unrecognized_usb_hid_device.yml` | `simulate_hid_proxy_event.py` |
-| `OOB-CFG-001..004` | Trail not logging · S3 log bucket public · admin port open to world · root MFA off | `RuleDailyComplianceScan` → `compliance_scan` | — | break a control and wait for the scan |
+| `OOB-CFG-001..004` | Trail not logging · S3 log bucket public · admin port open to world · root MFA off | `RuleDailyComplianceScan` → `compliance_scan` | — | break a control, wait for the scan |
 
-Full mapping, telemetry, and tuning notes: [`docs/detections.md`](docs/detections.md).
+Full mapping, telemetry and tuning notes: [docs/detections.md](docs/detections.md).
 
----
+### Repository layout
 
-## Repository layout
-
-```
-terraform/                 Foundation infrastructure (Terraform, AWS provider ~>5.60)
-  bootstrap/               Optional S3 remote-state bucket
-  compute.tf               EC2 lab host + cloud-init wiring
-  network.tf               VPC, public subnet, zero-ingress SG, egress rules
-  iam.tf                   Instance role + least-privilege operator user (MFA deny policy)
-  logging.tf               CloudTrail, Object Lock S3 bucket, CloudWatch log groups
-  kms.tf                   Optional CMK for log groups
-  ssm.tf                   Session Manager preferences (S3 + CloudWatch logging)
-  breakglass.tf            Generated break-glass password in SSM SecureString
-  budgets.tf               Monthly AWS Budgets guardrail
-  outputs.tf               Outputs + /oob/lab/* SSM parameter contract
-lab/                       Runtime files injected via cloud-init
-  bootstrap.sh             Installs SSM/CloudWatch agents, PKI, mock PiKVM, break-glass user
-  mock-pikvm/              mock_pikvm.py (mTLS HTTPS API) + hardened systemd unit
-  pki/                     gen-pki.sh (internal CA + mTLS certs), issue-client.sh
-  cloudwatch-agent/        Log shipping configuration
-cdk/                       Detection stack (AWS CDK for Python)
-  stacks/detection_stack.py
-  lambdas/                 notify_finding · login_anomaly · compliance_scan
-detections/
-  sigma/                   7 Sigma rules (AWS CloudTrail + Windows USB HID)
-  correlation/             HID-proxy correlator + synthetic sample events
-scripts/
-  attack/                  Own-account attack simulations (01-05 scripts, 06 manual, HID sim)
-  operator_port_forward.sh SSM port-forward helper
-  teardown.sh, empty_bucket.py
-playground/podman/         Rootless Podman local AWS playground: installer, Floci + GUI consoles,
-                           Terraform override, CloudTrail→EventBridge bridge, synthetic data
-                           machine (oob-synth), rootless QEMU/KVM VMs
-docs/                      Architecture, threat model, ADRs, runbook, cost, detections, writeup, evidence
-tests/                     42 unit tests (pytest) for handlers, correlator, Sigma structure
-```
-
----
-
-## Quickstart
-
-Prerequisites: AWS account (single account, `us-east-1` recommended), Terraform ≥ 1.6, AWS CLI v2, Python ≥ 3.11, Node.js (for the CDK CLI), the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html).
-
-```bash
-# 1. Foundation (Terraform) — create the VPC, IAM, logging, lab host, mock PiKVM
-cd terraform
-cp terraform.tfvars.example terraform.tfvars   # optionally set alert_email
-terraform init && terraform apply
-
-# 2. Detection stack (CDK, Python) — reads /oob/lab/* SSM params written by Terraform
-cd ../cdk
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-npm install -g aws-cdk   # if you do not already have the CDK CLI
-export CDK_DEFAULT_REGION=us-east-1
-export ALERT_EMAIL="you@example.com"   # optional: SNS email subscription
-npx aws-cdk bootstrap "aws://$(aws sts get-caller-identity --query Account --output text)/us-east-1"  # first time only
-cdk deploy
-```
-
-Then follow [`docs/runbook.md`](docs/runbook.md) to set up the operator, connect to the mock PiKVM over mTLS, run the attack simulations, and capture evidence.
-
-Tear down with `scripts/teardown.sh` (destroys the CDK stack first, empties the Object-Locked bucket with GOVERNANCE bypass, then destroys Terraform).
-
-### Local playground — rootless Podman, no AWS account
-
-`playground/podman/` installs and runs a local AWS playground with **rootless Podman only**:
-
-```bash
-cd playground/podman
-./install.sh --yes              # pulls pinned images, installs user tools, starts Floci + GUIs, verifies
-./gui.sh                        # opens the portal / Floci Web Console / DynamoDB Admin
-./terraform-local.sh apply      # runs the lab's Terraform foundation against Floci
-./vms/up-vm.sh lab-ubuntu       # boots a real cloud-init Ubuntu VM via rootless QEMU/KVM
-```
-
-It ships a **web GUI** (Floci Console + DynamoDB Admin + a local portal), a CloudTrail→EventBridge bridge for
-the CDK detections, an **`oob-synth` synthetic data machine** container (findings, logs, S3 objects, SNS/SQS,
-CloudTrail-shaped EventBridge events for every detector), own-account attack-simulation compatibility, and
-rootless QEMU/KVM VMs for real Linux security practice. Host elevation (`PRIV_CMD=admin`, falling back to `sudo`) is used only to install missing
-host packages; VMs never use it. Full details, verified behavior and known Floci rootless limits:
-[`playground/podman/README.md`](playground/podman/README.md).
-
----
-
-## Cost (read this — “free tier” is not literally $0)
-
-The lab is designed around the free tier **plus about $1–2/month** if you keep the instance up only when you need it:
-
-| Item | Cost |
+| Path | Purpose |
 |---|---|
-| t2.micro EC2 (750 h/month), 20 GiB gp3 EBS, DynamoDB on-demand, Lambda, EventBridge, SNS, CloudTrail mgmt events, S3 (small) | within free-tier allowances |
-| Optional KMS CMK (`enable_kms_cmk = true`, default) | ~$1/month (set `false` for $0) |
-| Public IPv4 on the lab host | ~$0.005/hour → **~$3.65/month if left running 24/7**; **$0 when the instance is stopped** |
+| `terraform/` | Foundation: VPC, zero-ingress SG, EC2 lab host + cloud-init, IAM role/operator policy, CloudTrail + Object Lock S3, KMS CMK, Session Manager preferences, break-glass, budgets, `/oob/lab/*` outputs. |
+| `lab/` | Runtime files injected by cloud-init: bootstrap, mock PiKVM (mTLS HTTPS API), OpenSSL PKI scripts, hardened systemd unit, CloudWatch agent config. |
+| `cdk/` | Python CDK detection stack: 3 Lambdas, 2 DynamoDB tables, SNS topic, 8 EventBridge rules, scheduled compliance scan. |
+| `detections/` | 7 Sigma rules plus the HID-proxy correlator and synthetic sample events. |
+| `scripts/` | Own-account attack simulations (`scripts/attack/`), operator port-forward helper, teardown and bucket-empty helpers. |
+| `playground/podman/` | Rootless Podman local AWS playground: installer, Floci + Web Console + DynamoDB Admin + portal, `oob-synth` synthetic data machine, CloudTrail→EventBridge bridge, `terraform-local.sh`, rootless QEMU/KVM VMs. |
+| `tests/`, `playground/podman/tests/` | 62 unit tests: Lambda classification, login baseline, compliance checks, HID correlation, Sigma structure, bridge and synthetic-data generators. |
+| `docs/` | Architecture, STRIDE threat model, ADRs, runbook, cost, detection catalog, writeup, evidence templates. |
 
-**Recommended:** keep the lab host stopped (or destroy the stack) between sessions and start it only when demonstrating — that keeps spend at the ~$1 CMK line. A $5 monthly AWS Budgets alarm is created by Terraform. Full breakdown and upgrades: [`docs/cost.md`](docs/cost.md).
+## Local playground
 
-> Free-tier terms vary by account creation date; AWS has moved newer accounts to a credits-based model. Check your account's current free-tier plan before deploying.
+The playground runs on rootless Podman on `127.0.0.1` only and pins every image and tool version. It is the fastest way to see the lab work without an AWS account.
 
----
+| Piece | Where / command |
+|---|---|
+| Portal, Floci Web Console, DynamoDB Admin | `http://127.0.0.1:8088/` · `http://127.0.0.1:4500/` · `http://127.0.0.1:8001/` |
+| Floci AWS API | `http://127.0.0.1:4566` · `source playground/podman/env.sh` |
+| Synthetic data machine (`oob-synth`) | `playground/podman/synth.sh status` — findings for all 13 detectors, baselines, S3 exports/audit/screenshots, log streams, SNS/SQS messages, CloudTrail-shaped EventBridge events, `/oob/synth/last-run` |
+| Lab Terraform against Floci | `playground/podman/terraform-local.sh apply` — verified 39 resources created and destroyed |
+| CloudTrail→EventBridge bridge | `playground/podman/bridge/cloudtrail_to_eventbridge.py --once` — verified forwarding `CreateAccessKey` and a synthetic root login through EventBridge to an SQS target |
+| Real Linux VMs (rootless QEMU/KVM) | `playground/podman/vms/up-vm.sh lab-ubuntu --image ubuntu-2404` — verified Ubuntu 24.04 and Debian 12 boots, SSH, active `auditd`; no admin/sudo |
 
-## Validation status
+```sh
+cd playground/podman
+./status.sh                 # containers, endpoints, VMs
+./synth.sh dry-run --count 5
+./gui.sh
+./logs.sh synth
+```
+
+Full commands, flags, pinned versions, rootless limits and troubleshooting: [playground/podman/README.md](playground/podman/README.md).
+
+## Verification
+
+```sh
+python3 -m pytest -q tests playground/podman/tests   # 62 passed
+```
 
 | Check | Result |
 |---|---|
-| `pytest tests` (42 tests: Lambda logic, correlator, Sigma structure, compliance checks) | ✅ pass |
-| `terraform fmt -recursive` + `terraform validate` (Terraform 1.9.8, AWS provider ~> 5.60) | ✅ valid |
-| Cloud-init render (gzip payload 5.5 KB, ≤ 16 KB EC2 limit; YAML parsed) | ✅ verified locally |
-| `python app.py` CDK synth (31 resources, 8 EventBridge rules, 3 Lambdas) | ✅ synthesized |
-| Local mTLS smoke test (operator 200, non-allowlisted CN 403, no cert rejected, JSONL audit log) | ✅ pass |
-| Live `terraform apply` / `cdk deploy` in an AWS account | ⏳ operator step — see runbook |
-| Evidence captures after deployment | ⏳ template in [`docs/evidence/`](docs/evidence) |
+| Unit tests — 42 repo + 20 playground (Lambda logic, correlator, Sigma structure, bridge, synthetic generators) | ✅ GitHub Actions + local |
+| `terraform fmt -check -recursive` + `terraform validate` | ✅ CI (Terraform 1.9.8) |
+| CDK synth — 31 resources, 8 EventBridge rules, 3 Lambdas | ✅ CI |
+| Cloud-init render — gzip payload 5.5 KB (≤ 16 KB EC2 limit), YAML parsed | ✅ local |
+| Local rootless Podman smoke — `verify.sh` 18 checks including Lambda create/invoke, GUIs and synthetic data | ✅ Fedora 45, rootless Podman 6.2.1 |
+| Terraform foundation against Floci — 39 resources apply, then destroy | ✅ local playground |
+| Bridge live check — CloudTrail history and synthetic root login delivered to an EventBridge→SQS rule | ✅ local playground |
+| Rootless QEMU/KVM VMs — Ubuntu 24.04 + Debian 12 boot, SSH, `auditd` active | ✅ local playground |
+| Live AWS `terraform apply` and `cdk deploy` | ⏳ operator step in [runbook](docs/runbook.md) — not executed in this repository |
+| CDK deploy against Floci | ⏳ not exercised; `oob-synth` pre-creates the two detection tables, so stop it and remove those tables first |
 
----
-
-## Production upgrades (documented, not deployed in the free-tier lab)
-
-The free-tier lab deliberately swaps paid managed services for OSS/serverless equivalents. See [`docs/decisions.md`](docs/decisions.md) for the decision records and [`docs/architecture.md`](docs/architecture.md) for the production reference design:
-
-- Separate OOB account + log-archive account, SCPs, IAM Identity Center permission sets
-- Private subnets + VPC interface endpoints (SSM, SSM messages, EC2 messages), no IGW/NAT on the lab host
-- Real PiKVM/JetKVM dialing outbound over WireGuard/Headscale or AWS IoT Secure Tunneling
-- `step-ca` for automated mTLS issuance/rotation instead of OpenSSL scripts
-- GuardDuty, Security Hub, AWS Config, multi-region organization trail, COMPLIANCE-mode Object Lock
-
----
+CI is [`.github/workflows/ci.yml`](.github/workflows/ci.yml). Evidence capture templates are in [docs/evidence/](docs/evidence/README.md).
 
 ## Docs
 
 - [Architecture](docs/architecture.md) — components, trust boundaries, data flows, production variant
 - [Threat model](docs/threat-model.md) — STRIDE, assets, control and detection mapping
-- [Decisions (ADRs)](docs/decisions.md) — lab/production boundary, free-tier network, OSS substitutes, Terraform/CDK ownership, mock PiKVM, single-account limits
-- [Runbook](docs/runbook.md) — deploy, operator setup, mTLS access, break-glass, attack simulations, evidence capture, teardown
+- [Decisions (ADRs)](docs/decisions.md) — free-tier network, OSS substitutes, Terraform/CDK ownership, mock PiKVM, single-account limits
+- [Runbook](docs/runbook.md) — deploy, operator MFA setup, mTLS access, break-glass, attack simulations, teardown
 - [Cost](docs/cost.md) — free-tier accounting and paid upgrades
-- [Detections](docs/detections.md) — detector catalog and telemetry
+- [Detections](docs/detections.md) — detector catalog, telemetry and tuning
 - [Writeup](docs/writeup.md) — portfolio narrative and lessons learned
 - [Evidence](docs/evidence/README.md) — what to capture after deployment
+- [Local playground](playground/podman/README.md) — rootless Podman stack, GUIs, synthetic data machine, VMs
+- [Security & authorized use](SECURITY.md) · [Changelog](CHANGELOG.md) · [License](LICENSE)
 
-Author: Michael A. Tolson · License: [MIT](LICENSE)
+## Maintenance
+
+- **Issues and feedback:** open an issue on [GitHub](https://github.com/Mtolson415/aws-oob-detection-lab/issues). This is a personal portfolio lab, not a supported production service.
+- **Security reports:** follow [SECURITY.md](SECURITY.md); contact [@Mtolson415](https://github.com/Mtolson415) privately for credential or vulnerability reports rather than opening a public issue.
+- **Contributions:** issues and corrections are welcome; external code contributions are not requested. Preserve attribution and license terms.
+- **License:** MIT © Michael A. Tolson — see [LICENSE](LICENSE).
+
+[Michael Tolson](https://miketolson.com/) · [GitHub](https://github.com/Mtolson415) · [LinkedIn](https://www.linkedin.com/in/tolsonm)

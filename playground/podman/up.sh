@@ -114,6 +114,15 @@ else
   warn "Floci Web Console did not answer on port ${OOB_UI_PORT}. Check: ./logs.sh ui"
 fi
 
+# --- Synthetic data machine (container oob-synth on floci-net) ----------------------------
+if [[ "${OOB_SYNTH_ENABLED:-1}" != "0" ]]; then
+  if ! "$OOB_DIR/synth.sh" start; then
+    warn "synthetic data machine failed to start; see ./synth.sh status"
+  fi
+else
+  log "synthetic data machine disabled (OOB_SYNTH_ENABLED=0)"
+fi
+
 cat <<EOF
 
 Local AWS playground is up (rootless Podman).

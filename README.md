@@ -97,7 +97,8 @@ scripts/
   operator_port_forward.sh SSM port-forward helper
   teardown.sh, empty_bucket.py
 playground/podman/         Rootless Podman local AWS playground: installer, Floci + GUI consoles,
-                           Terraform override, CloudTrail→EventBridge bridge, rootless QEMU/KVM VMs
+                           Terraform override, CloudTrail→EventBridge bridge, synthetic data
+                           machine (oob-synth), rootless QEMU/KVM VMs
 docs/                      Architecture, threat model, ADRs, runbook, cost, detections, writeup, evidence
 tests/                     42 unit tests (pytest) for handlers, correlator, Sigma structure
 ```
@@ -142,8 +143,9 @@ cd playground/podman
 ```
 
 It ships a **web GUI** (Floci Console + DynamoDB Admin + a local portal), a CloudTrail→EventBridge bridge for
-the CDK detections, own-account attack-simulation compatibility, and rootless QEMU/KVM VMs for real Linux
-security practice. Host elevation (`PRIV_CMD=admin`, falling back to `sudo`) is used only to install missing
+the CDK detections, an **`oob-synth` synthetic data machine** container (findings, logs, S3 objects, SNS/SQS,
+CloudTrail-shaped EventBridge events for every detector), own-account attack-simulation compatibility, and
+rootless QEMU/KVM VMs for real Linux security practice. Host elevation (`PRIV_CMD=admin`, falling back to `sudo`) is used only to install missing
 host packages; VMs never use it. Full details, verified behavior and known Floci rootless limits:
 [`playground/podman/README.md`](playground/podman/README.md).
 

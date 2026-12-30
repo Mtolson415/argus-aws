@@ -56,6 +56,15 @@
   </div>
 
   <section>
+    <h3>Synthetic data machine (<code>oob-synth</code>)</h3>
+    <p class="muted">A background container on <code>floci-net</code> keeps generating synthetic security telemetry and resources: findings and login baselines in DynamoDB, exports/audit logs/screenshots in <code>s3://oob-lab-synth-data</code>, log events in <code>/aws/oob/lab-host</code>, <code>/aws/oob/ssm</code> and <code>/oob/synth/activity</code>, SNS alerts, SQS messages, CloudTrail-shaped EventBridge events for every detector, and <code>/oob/synth/last-run</code>. Nothing is real; it is safe to delete.</p>
+    <pre>playground/podman/synth.sh status          # container + rows / last run / S3 object count
+playground/podman/synth.sh once --count 8  # one-shot run on the host
+playground/podman/synth.sh dry-run         # generate locally, no network
+aws dynamodb scan --table-name oob-lab-findings --max-items 5</pre>
+  </section>
+
+  <section>
     <div class="row">
       <h3>1 · Point your shell at the local cloud</h3>
       <span class="muted">run from the repo root</span>
@@ -77,12 +86,12 @@ AWS_SECRET_ACCESS_KEY=test</pre>
   <section>
     <h3>3 · Useful commands</h3>
     <ul>
-      <li><code>playground/podman/verify.sh</code> — run the full smoke test (STS, S3, DynamoDB, SSM, SNS, Lambda, GUIs).</li>
+      <li><code>playground/podman/verify.sh</code> — run the full smoke test (STS, S3, DynamoDB, SSM, SNS, Lambda, GUIs, synthetic data).</li>
       <li><code>playground/podman/gui.sh</code> — open this portal and the consoles in your browser.</li>
       <li><code>playground/podman/terraform-local.sh apply</code> — deploy the lab’s Terraform foundation against Floci.</li>
       <li><code>playground/podman/bridge/cloudtrail_to_eventbridge.py --once</code> — forward Floci CloudTrail events to EventBridge.</li>
       <li><code>playground/podman/vms/up-vm.sh lab-ubuntu --image ubuntu-2404 --ssh-port 2222</code> — boot a real cloud-init Linux VM with QEMU/KVM (no admin needed).</li>
-      <li><code>playground/podman/down.sh</code> / <code>purge.sh</code> — stop or remove the local stack.</li>
+      <li><code>playground/podman/synth.sh</code> — build/start/stop/logs/status/once/dry-run for the synthetic data machine.</li>\n      <li><code>playground/podman/down.sh</code> / <code>purge.sh</code> — stop or remove the local stack.</li>
     </ul>
   </section>
 

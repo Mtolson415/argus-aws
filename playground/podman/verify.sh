@@ -49,6 +49,32 @@ if port_responds "$OOB_UI_PORT" "/"; then pass "Floci Web Console http://127.0.0
 if port_responds "$OOB_DDB_ADMIN_PORT" "/"; then pass "DynamoDB Admin http://127.0.0.1:${OOB_DDB_ADMIN_PORT}"; else fail "DynamoDB Admin on port ${OOB_DDB_ADMIN_PORT}"; fi
 if port_responds "$OOB_PORTAL_PORT" "/"; then pass "Portal http://127.0.0.1:${OOB_PORTAL_PORT}"; else fail "Portal on port ${OOB_PORTAL_PORT}"; fi
 
+# --- synthetic data machine ---------------------------------------------------------------
+if [[ "${OOB_SYNTH_ENABLED:-1}" != "0" ]]; then
+  if container_running "$OOB_SYNTH_CONTAINER"; then
+    pass "container running: $OOB_SYNTH_CONTAINER"
+  else
+    fail "container not running: $OOB_SYNTH_CONTAINER (run ./synth.sh status)"
+  fi
+  SYNTH_ROWS=0
+  for _ in $(seq 1 30); do
+    SYNTH_ROWS="$(aws dynamodb scan --table-name oob-lab-findings --select COUNT --query Count --output text 2>/dev/null || echo 0)"
+    if [[ "$SYNTH_ROWS" =~ ^[0-9]+$ && "$SYNTH_ROWS" -gt 0 ]]; then break; fi
+    sleep 1
+  done
+  if [[ "$SYNTH_ROWS" =~ ^[0-9]+$ && "$SYNTH_ROWS" -gt 0 ]]; then
+    pass "synthetic data: oob-lab-findings populated ($SYNTH_ROWS rows)"
+  else
+    fail "synthetic data: oob-lab-findings is empty (check ./synth.sh status)"
+  fi
+  SYNTH_OBJECTS="$(aws s3api list-objects-v2 --bucket oob-lab-synth-data --query 'length(Contents)' --output text 2>/dev/null || echo 0)"
+  if [[ "$SYNTH_OBJECTS" =~ ^[0-9]+$ && "$SYNTH_OBJECTS" -gt 0 ]]; then
+    pass "synthetic data: s3://oob-lab-synth-data has $SYNTH_OBJECTS objects"
+  else
+    fail "synthetic data: s3://oob-lab-synth-data is empty or missing"
+  fi
+fi
+
 # --- AWS API smoke ------------------------------------------------------------------------
 ACCT="$(aws sts get-caller-identity --query Account --output text 2>"$TMP/err")"
 if [[ "$ACCT" == "$OOB_ACCOUNT_ID" ]]; then pass "STS get-caller-identity -> account $ACCT"; else fail "STS get-caller-identity: $(cat "$TMP/err" 2>/dev/null | tail -1)"; fi

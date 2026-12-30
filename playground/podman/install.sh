@@ -90,6 +90,7 @@ while IFS='|' read -r profile image; do
     core) PLANNED_IMAGES+=("$image") ;;
     extras) [[ "$WITH_EXTRAS" -eq 1 ]] && PLANNED_IMAGES+=("$image") ;;
     soc) [[ "$WITH_SOC" -eq 1 ]] && PLANNED_IMAGES+=("$image") ;;
+    synth) PLANNED_IMAGES+=("$image") ;;
   esac
 done < "$OOB_DIR/images/images.txt"
 

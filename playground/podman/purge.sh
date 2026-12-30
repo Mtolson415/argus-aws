@@ -46,9 +46,11 @@ if [[ "$KEEP_IMAGES" -eq 0 ]]; then
       podman rmi "$image" >/dev/null 2>&1 && log "removed image $image" || warn "could not remove image $image"
     fi
   done < "$OOB_DIR/images/images.txt"
-  if image_exists "public.ecr.aws/lambda/python:3.12"; then
-    podman rmi "public.ecr.aws/lambda/python:3.12" >/dev/null 2>&1 || true
-  fi
+  for extra in "$SYNTH_IMAGE" "public.ecr.aws/lambda/python:3.12"; do
+    if image_exists "$extra"; then
+      podman rmi "$extra" >/dev/null 2>&1 || true
+    fi
+  done
 fi
 if [[ "$KEEP_DATA" -eq 0 && -d "$OOB_DATA_DIR" ]]; then
   rm -rf "$OOB_DATA_DIR"

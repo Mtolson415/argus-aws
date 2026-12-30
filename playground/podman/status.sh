@@ -11,7 +11,7 @@ require_podman
 
 echo "Containers:"
 podman ps -a --format '  {{.Names}}  {{.Status}}  {{.Ports}}' \
-  | grep -E "(${OOB_FLOCI_CONTAINER}|${OOB_DDB_ADMIN_CONTAINER}|${OOB_PORTAL_CONTAINER}|${OOB_UI_CONTAINER}|${OOB_UI_RUNTIME_CONTAINER}|floci-aws-ui)" || echo "  (none)"
+  | grep -E "(${OOB_FLOCI_CONTAINER}|${OOB_DDB_ADMIN_CONTAINER}|${OOB_PORTAL_CONTAINER}|${OOB_UI_CONTAINER}|${OOB_UI_RUNTIME_CONTAINER}|floci-aws-ui|${OOB_SYNTH_CONTAINER})" || echo "  (none)"
 
 echo
 echo "Endpoints:"

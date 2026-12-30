@@ -14,6 +14,7 @@ What you get after `./install.sh`:
 | **Floci AWS API** | http://127.0.0.1:4566 | AWS-compatible endpoint (S3, DynamoDB, Lambda, IAM, SSM, CloudTrail, EventBridge, Budgets, …) |
 | **Terraform foundation** | `terraform-local.sh apply` | Deploys `terraform/` against Floci (VPC, IAM, CloudTrail, S3 Object Lock, KMS, SSM, EC2 metadata, budget) |
 | **CloudTrail→EventBridge bridge** | `bridge/cloudtrail_to_eventbridge.py` | Forwards Floci `LookupEvents` history to EventBridge so the CDK rules fire; adds synthetic console-login events |
+| **Synthetic data machine** (`oob-synth`) | `synth.sh`, `synth/` | Background container on `floci-net` generating realistic findings, logs, S3 objects, SNS/SQS messages and CloudTrail-shaped events for every detector |
 | **Real Linux VMs** | `vms/up-vm.sh lab-ubuntu` | Cloud-init Ubuntu/Debian VMs on **rootless QEMU/KVM** (user-mode network, no admin/sudo) for security practice |
 
 Everything binds to `127.0.0.1` only.
@@ -103,6 +104,41 @@ Floci runs under rootless Podman with the settings from its docs (`docs/configur
 
 All are loopback-only and unauthenticated; do not expose them to untrusted networks.
 
+## Synthetic data machine (`oob-synth`)
+
+A background container on `floci-net` keeps the playground populated so the GUIs and detection logic have realistic data. It is built locally from `synth/Dockerfile` (`python:3.13-alpine` + `boto3 1.44.4`) and stores nothing outside Floci.
+
+```bash
+./synth.sh status                 # container state + findings rows + last run + S3 object count
+./synth.sh start                  # build if needed, start loop container (up.sh does this automatically)
+./synth.sh stop                   # stop/remove the container
+./synth.sh logs                   # follow generator output
+./synth.sh once --count 8         # one-shot run on the host (uses boto3 or uv run --with boto3)
+./synth.sh dry-run --count 5      # generate locally, no network calls
+./synth.sh build                  # rebuild localhost/oob-synth:0.1.0
+```
+
+`OOB_SYNTH_ENABLED=0` in `config.env` disables it (and skips its verify checks). `OOB_SYNTH_INTERVAL` (default 30s), `OOB_SYNTH_COUNT` (default 3 findings per tick) and `OOB_SYNTH_SEED` tune it.
+
+What each tick writes (deterministic per seed+tick, safe to delete):
+
+| Target | Data |
+|---|---|
+| DynamoDB `oob-lab-findings` | Findings for **every detector** (`OOB-AUTH-001/002`, `OOB-IAM-001/002/003`, `OOB-LOG-001`, `OOB-SSM-001`, `OOB-S3-001`, `OOB-USB-001`, `OOB-CFG-001..004`) with the same schema the Lambdas write (`finding_id`, `detected_at`, severity, MITRE, principal, `event_json`, 90-day `expires_at`, plus `synthetic: true`) |
+| DynamoDB `oob-lab-login-baseline` | Baseline rows (`username`, `last_ip`, `last_seen_epoch`, `last_event_time`) |
+| S3 `oob-lab-synth-data` | `README.txt`, `exports/findings/latest.jsonl`, `exports/findings/findings-<date>.jsonl`, `exports/cloudtrail/events-<date>.jsonl`, `logs/pikvm-audit-<date>.jsonl`, `logs/hid-telemetry-<date>.jsonl`, `screenshots/mock-screen-<date>.svg` |
+| CloudWatch Logs | `/aws/oob/lab-host` streams `synth-pikvm-audit` (allowed `operator` 200s + rejected `alice` 403s) and `synth-hid-telemetry`; `/aws/oob/ssm` stream `synth-session`; `/oob/synth/activity` stream `activity` |
+| SNS | Topic `oob-lab-synth-alerts` with alert messages built from findings |
+| SQS | Queue `oob-lab-synth-queue` with synthetic probe messages |
+| EventBridge (default bus) | CloudTrail-shaped events for every API/console detector + benign `DescribeInstances`-style noise; console-login pairs exercise the login-anomaly detector |
+| SSM | `/oob/synth/last-run` timestamp |
+
+Detector compatibility is unit-tested: generated EventBridge events are passed through the real `cdk/lambdas/notify_finding` classifier and the login-anomaly/HID correlator pure functions (`tests/test_synth.py`, 20 tests).
+
+Notes:
+- The synth machine creates the two DynamoDB tables with the same names the CDK stack defines so DynamoDB Admin shows them. If you deploy the CDK stack against Floci, stop the synth container and delete the tables first (`aws dynamodb delete-table --table-name oob-lab-findings` / `oob-lab-login-baseline`), or set `OOB_SYNTH_ENABLED=0`.
+- It never talks to real AWS: all calls go to `http://oob-floci:4566` on `floci-net` with test credentials.
+
 ## Terraform against Floci
 
 ```bash
@@ -167,22 +203,27 @@ python3 playground/podman/bridge/cloudtrail_to_eventbridge.py --root-login --out
 ```
 config.env.example          configuration template (copied to config.env by install.sh)
 versions.lock               pinned image/tool versions
-images/images.txt           profile|image list (core, extras, soc)
+images/images.txt           profile|image list (core, extras, soc, synth)
 lib/common.sh               logging, config loading, podman socket/elevation helpers
 install.sh                  idempotent installer (plan, packages, tools, images, start, verify)
 up.sh down.sh status.sh logs.sh gui.sh verify.sh purge.sh
-portal/index.html           static portal template
 bridge/cloudtrail_to_eventbridge.py  CloudTrail history -> EventBridge + synthetic console logins
 terraform-local.sh          Terraform wrapper for Floci
 terraform/floci_override.tf provider endpoint override
 vms/                        cloud image downloader + rootless QEMU/KVM VM lifecycle
+synth/generator.py          synthetic data generator library + CLI
+synth/Dockerfile            oob-synth image (python:3.13-alpine + boto3)
+synth.sh                    build/start/stop/status/logs/once/dry-run
+portal/index.html           static portal template (includes synthetic data links)
 tests/test_bridge.py        bridge unit tests
+tests/test_synth.py         generator + detector-compatibility tests
 ```
 
 ## Troubleshooting
 
 | Symptom | Fix |
 |---|---|
+| `oob-synth` not running / no data | `./synth.sh status`; if the image build failed, check network access to pull `python:3.13-alpine` and PyPI; `./synth.sh dry-run` checks generation without network. `./logs.sh synth`. |
 | Floci Console not answering on 4500 | `./logs.sh floci`; first use pulls/starts `oob-floci-ui` (needs the podman socket + `--security-opt label=disable`). Wait or re-run `./up.sh`. |
 | Lambda invoke returns `Runtime.ExitError` / `DockerUnavailableException` | Check `systemctl --user status podman.socket` and `podman logs oob-floci | grep -i lambda`. The Floci container name must equal `FLOCI_HOSTNAME` (`oob-floci`); don't rename the container. |
 | DynamoDB Admin shows connection error | It talks to `http://oob-floci:4566` on `floci-net`; make sure both containers are on that network (`./status.sh`). |

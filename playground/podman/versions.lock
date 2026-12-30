@@ -29,3 +29,8 @@ SIGMA_CLI_VERSION="4.2.0"
 MOTO_VERSION="5.2.7"
 CDK_VERSION="2.1153.0"
 TERRAFORM_VERSION="1.17.3"
+
+# Synthetic data machine (local image built from synth/Dockerfile)
+SYNTH_BASE_IMAGE="docker.io/library/python:3.13-alpine"
+SYNTH_BOTO3_VERSION="1.44.4"
+SYNTH_IMAGE="localhost/oob-synth:0.1.0"

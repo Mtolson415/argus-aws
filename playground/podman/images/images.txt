@@ -11,3 +11,4 @@ soc|docker.io/opensearchproject/opensearch:2.19.9
 soc|docker.io/opensearchproject/opensearch-dashboards:2.19.9
 soc|docker.io/grafana/grafana:12.4.18
 soc|docker.io/grafana/loki:3.6.24
+synth|docker.io/library/python:3.13-alpine

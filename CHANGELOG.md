@@ -7,6 +7,7 @@
 - `env.sh` and a `lib/common.sh` with a `PRIV_CMD` elevation shim (`admin` preferred, `sudo` fallback; host package installation only, never inside VMs).
 - `terraform-local.sh` + `terraform/floci_override.tf`: runs the lab foundation against Floci on a throwaway copy.
 - `bridge/cloudtrail_to_eventbridge.py`: forwards Floci CloudTrail `LookupEvents` history to EventBridge and emits synthetic console-login events; unit tests in `playground/podman/tests/`.
+- `synth/` + `synth.sh`: synthetic data machine (`oob-synth` container on `floci-net`) generating findings for every detector, login baselines, S3 exports/audit/screenshots, CloudWatch log streams, SNS/SQS messages, CloudTrail-shaped EventBridge events and `/oob/synth/last-run`; wired into `up.sh`/`down.sh`/`status.sh`/`logs.sh`/`verify.sh`/`purge.sh`; 20 unit tests.
 - `vms/`: rootless QEMU/KVM cloud-init VM lifecycle (Ubuntu 24.04/22.04, Debian 12) with checksum-verified downloads and no admin/sudo.
 
 ### Lab fixes found while testing against Floci

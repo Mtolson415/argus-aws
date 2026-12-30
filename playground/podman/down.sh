@@ -9,7 +9,7 @@ load_config
 
 require_podman
 
-for name in "$OOB_PORTAL_CONTAINER" "$OOB_DDB_ADMIN_CONTAINER" "$OOB_UI_CONTAINER" "$OOB_UI_RUNTIME_CONTAINER" "floci-aws-ui" "$OOB_FLOCI_CONTAINER"; do
+for name in "$OOB_PORTAL_CONTAINER" "$OOB_DDB_ADMIN_CONTAINER" "$OOB_UI_CONTAINER" "$OOB_UI_RUNTIME_CONTAINER" "floci-aws-ui" "$OOB_SYNTH_CONTAINER" "$OOB_FLOCI_CONTAINER"; do
   if container_exists "$name"; then
     log "removing container $name"
     podman rm -f "$name" >/dev/null

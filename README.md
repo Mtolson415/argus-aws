@@ -1,12 +1,14 @@
-<p><a href="docs/architecture.md"><img src="docs/helix.png" alt="aws-oob-detection-lab — out-of-band management and detection lab by Michael Tolson" width="132"></a></p>
+[![AWS Access Lab by Michael Tolson · View the architecture](docs/mt-access.svg)](docs/architecture.md)
 
 [Quick start](#quick-start) · [Design](#design) · [Local playground](#local-playground) · [Verification](#verification) · [Docs](#docs) · [Maintenance](#maintenance)
 
-# aws-oob-detection-lab
+# AWS Out-of-Band Access and Detection Lab
 
-**Operate a hardened out-of-band control plane — then prove its misuse is caught.**
+**How do you detect misuse of an administrative session when no inbound ports are open?**
 
-A defensive AWS security lab for cloud security engineers and reviewers. Two halves ship together: a zero-inbound-ports out-of-band (OOB) management plane built with Terraform, and the detection layer for it built with AWS CDK for Python, EventBridge, Lambda, DynamoDB, SNS and Sigma. A rootless Podman playground runs the Terraform foundation, GUIs, a synthetic data machine and real cloud-init VMs locally, without an AWS account.
+Terraform builds the management plane. AWS Systems Manager Session Manager provides shell access and port forwarding. The detection layer pairs EventBridge, Lambda, DynamoDB and SNS with Sigma rules. AWS CDK for Python defines the detection infrastructure.
+
+Start with the [local playground](#local-playground) to explore the Terraform foundation, generate synthetic events and run cloud-init VMs with rootless Podman. You can do this without an AWS account.
 
 **Status** · v0.2.0 · single-account AWS lab (us-east-1, free-tier oriented) with a Linux/rootless Podman local playground. The Terraform foundation and local playground are verified here; the live AWS `terraform apply` and `cdk deploy` remain an operator step in the [runbook](docs/runbook.md).
 

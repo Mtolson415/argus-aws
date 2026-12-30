@@ -1,8 +1,8 @@
-[![AWS Access Lab by Michael Tolson · View the architecture](docs/mt-access.svg)](docs/architecture.md)
+[![Argus by Michael Tolson · View the architecture](docs/mt-access.svg)](docs/architecture.md)
 
 [Quick start](#quick-start) · [Design](#design) · [Local playground](#local-playground) · [Verification](#verification) · [Docs](#docs) · [Maintenance](#maintenance)
 
-# AWS Out-of-Band Access and Detection Lab
+# Argus — AWS Out-of-Band Access & Threat Detection
 
 **How do you detect misuse of an administrative session when no inbound ports are open?**
 
@@ -10,7 +10,7 @@ Terraform builds the management plane. AWS Systems Manager Session Manager provi
 
 Start with the [local playground](#local-playground) to explore the Terraform foundation, generate synthetic events and run cloud-init VMs with rootless Podman. You can do this without an AWS account.
 
-**Status** · v0.2.0 · single-account AWS lab (us-east-1, free-tier oriented) with a Linux/rootless Podman local playground. The Terraform foundation and local playground are verified here; the live AWS `terraform apply` and `cdk deploy` remain an operator step in the [runbook](docs/runbook.md).
+**Status** · v0.2.0 · single-account AWS lab (us-east-1) with a Linux/rootless Podman local playground. The Terraform foundation and local playground are verified here; the live AWS `terraform apply` and `cdk deploy` remain an operator step in the [runbook](docs/runbook.md).
 
 > [!WARNING]
 > **Before setup · own-account lab only.** Everything here targets lab resources in **your own AWS account**; do not run it against an employer, third-party, or production environment. The attack simulations create and remove IAM test artifacts, stop your lab CloudTrail logging for about five seconds, remove the log bucket's public-access block for about five seconds (both restored by `trap`), open a short SSM session and generate synthetic telemetry. Teardown empties the Object-Locked bucket using `GOVERNANCE` bypass. The local playground binds all GUIs and services to `127.0.0.1`; host package installation uses `PRIV_CMD=admin` (falling back to `sudo` if absent) and VMs never elevate. See [SECURITY.md](SECURITY.md).
@@ -22,8 +22,8 @@ Start with the [local playground](#local-playground) to explore the Terraform fo
 Requires Linux with rootless Podman, Python 3.11+ and Node.js; QEMU/KVM is needed only for the optional VMs. No Docker daemon and no admin/sudo are required when the host packages are already present.
 
 ```sh
-git clone https://github.com/Mtolson415/aws-oob-detection-lab.git
-cd aws-oob-detection-lab/playground/podman
+git clone https://github.com/Mtolson415/argus-aws.git
+cd argus-aws/playground/podman
 ./install.sh --yes
 ./gui.sh
 ```
@@ -51,7 +51,7 @@ npx aws-cdk bootstrap "aws://$(aws sts get-caller-identity --query Account --out
 cdk deploy
 ```
 
-Expect Terraform outputs for the lab host, log bucket and trail, then CDK outputs for the alert topic, findings tables and Lambda names. Undo with `scripts/teardown.sh` (CDK destroy → empties the Object-Locked bucket → Terraform destroy). Free-tier economics are documented in [docs/cost.md](docs/cost.md): ~$1/month with the optional KMS key, plus public IPv4 while the host runs.
+Expect Terraform outputs for the lab host, log bucket and trail, then CDK outputs for the alert topic, findings tables and Lambda names. Undo with `scripts/teardown.sh` (CDK destroy → empties the Object-Locked bucket → Terraform destroy). See the cost estimates in [docs/cost.md](docs/cost.md): ~$1/month with the optional KMS key, plus public IPv4 while the host runs.
 
 ## Design
 
@@ -59,7 +59,7 @@ Expect Terraform outputs for the lab host, log bucket and trail, then CDK output
 flowchart TB
   OP["Operator laptop<br/>MFA-authenticated, short-lived credentials"]
 
-  subgraph AWS["AWS us-east-1 — single account (free-tier lab)"]
+  subgraph AWS["AWS us-east-1 — single account"]
     subgraph VPC["VPC 10.20.0.0/16 — SG has zero ingress rules"]
       subgraph EC2["lab-host EC2 t2.micro"]
         MOCK["mock-pikvm API<br/>127.0.0.1:8443 · mTLS required"]
@@ -92,7 +92,7 @@ flowchart TB
 
 **Failure path.** If SSM is unavailable, the bootstrap-created `oob-breakglass` account plus EC2 Serial Console is the documented recovery route ([docs/runbook.md](docs/runbook.md)). The detection stack stays independent of the foundation: Terraform owns networking, IAM, CloudTrail, S3, KMS, SSM and EC2; CDK owns EventBridge, Lambda, DynamoDB and SNS; Terraform publishes a one-way `/oob/lab/*` SSM parameter contract that CDK resolves at deploy time.
 
-**Key decision and cost.** For the free-tier lab the host sits in a public subnet with an Internet Gateway and a security group that declares no ingress rules; NAT Gateway (~$32/month) and three VPC interface endpoints (~$22/month) would break the free-tier goal. The trade-off is a public IPv4 billed while the instance runs (~$3.65/month if left on; $0 while stopped). The production reference design moves to private subnets with SSM interface endpoints, a real PiKVM dialing outbound, `step-ca`, GuardDuty/Security Hub/Config and a separate log-archive account. Every cost-driven substitution is recorded in [docs/decisions.md](docs/decisions.md).
+**Key decision and cost.** The lab host sits in a public subnet with an Internet Gateway and a security group that declares no ingress rules. This avoids the recurring costs of a NAT gateway (~$32/month) and three VPC interface endpoints (~$22/month). The trade-off is a public IPv4 billed while the instance runs (~$3.65/month if left on; $0 while stopped). The production reference design moves to private subnets with SSM interface endpoints, a real PiKVM dialing outbound, `step-ca`, GuardDuty/Security Hub/Config and a separate log-archive account. Every cost-driven substitution is recorded in [docs/decisions.md](docs/decisions.md).
 
 ### Detection coverage
 
@@ -172,9 +172,9 @@ CI is [`.github/workflows/ci.yml`](.github/workflows/ci.yml). Evidence capture t
 
 - [Architecture](docs/architecture.md) — components, trust boundaries, data flows, production variant
 - [Threat model](docs/threat-model.md) — STRIDE, assets, control and detection mapping
-- [Decisions (ADRs)](docs/decisions.md) — free-tier network, OSS substitutes, Terraform/CDK ownership, mock PiKVM, single-account limits
+- [Decisions (ADRs)](docs/decisions.md) — network design, OSS substitutes, Terraform/CDK ownership, mock PiKVM, single-account limits
 - [Runbook](docs/runbook.md) — deploy, operator MFA setup, mTLS access, break-glass, attack simulations, teardown
-- [Cost](docs/cost.md) — free-tier accounting and paid upgrades
+- [Cost](docs/cost.md) — operating costs and optional upgrades
 - [Detections](docs/detections.md) — detector catalog, telemetry and tuning
 - [Writeup](docs/writeup.md) — portfolio narrative and lessons learned
 - [Evidence](docs/evidence/README.md) — what to capture after deployment
@@ -183,7 +183,7 @@ CI is [`.github/workflows/ci.yml`](.github/workflows/ci.yml). Evidence capture t
 
 ## Maintenance
 
-- **Issues and feedback:** open an issue on [GitHub](https://github.com/Mtolson415/aws-oob-detection-lab/issues). This is a personal portfolio lab, not a supported production service.
+- **Issues and feedback:** open an issue on [GitHub](https://github.com/Mtolson415/argus-aws/issues). This is a personal portfolio lab, not a supported production service.
 - **Security reports:** follow [SECURITY.md](SECURITY.md); contact [@Mtolson415](https://github.com/Mtolson415) privately for credential or vulnerability reports rather than opening a public issue.
 - **Contributions:** issues and corrections are welcome; external code contributions are not requested. Preserve attribution and license terms.
 - **License:** MIT © Michael A. Tolson — see [LICENSE](LICENSE).

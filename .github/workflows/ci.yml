@@ -22,16 +22,17 @@ jobs:
         run: pip install -r cdk/requirements-dev.txt
 
       - name: Byte-compile Python
-        run: python -m compileall -q lab detections cdk scripts tests
+        run: python -m compileall -q lab detections cdk scripts tests playground
 
       - name: Shell syntax check
         run: |
-          for f in lab/bootstrap.sh lab/pki/gen-pki.sh lab/pki/issue-client.sh scripts/*.sh scripts/attack/*.sh; do
+          for f in lab/bootstrap.sh lab/pki/gen-pki.sh lab/pki/issue-client.sh scripts/*.sh scripts/attack/*.sh \
+                   playground/podman/*.sh playground/podman/lib/*.sh playground/podman/vms/*.sh; do
             bash -n "$f"
           done
 
       - name: Unit tests
-        run: python -m pytest -q tests
+        run: python -m pytest -q tests playground/podman/tests
 
       - name: HID correlation simulation
         run: python scripts/attack/simulate_hid_proxy_event.py

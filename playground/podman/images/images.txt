@@ -1,0 +1,13 @@
+# profile|image reference
+# core images are pulled by default; extras/soc only with --extras / --soc.
+core|docker.io/floci/floci:2.7.0
+core|docker.io/floci/floci-ui:0.11.0
+core|docker.io/aaronshaf/dynamodb-admin:5.3.4
+core|docker.io/library/nginx:1.30.9-alpine
+core|public.ecr.aws/lambda/python:3.12
+extras|docker.io/localemu/localemu:1.4.0
+extras|docker.io/motoserver/moto:5.2.7
+soc|docker.io/opensearchproject/opensearch:2.19.9
+soc|docker.io/opensearchproject/opensearch-dashboards:2.19.9
+soc|docker.io/grafana/grafana:12.4.18
+soc|docker.io/grafana/loki:3.6.24

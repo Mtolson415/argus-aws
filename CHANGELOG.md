@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.0 — 2026-12-30
+
+### Rootless Podman local AWS playground (`playground/podman/`)
+- `install.sh` + `up.sh`/`down.sh`/`status.sh`/`logs.sh`/`gui.sh`/`verify.sh`/`purge.sh`: pinned images and user-level tools, rootless `podman.socket` + `floci-net`, Floci 2.7.0 AWS API, Floci Web Console sidecar, DynamoDB Admin, and an nginx portal landing page.
+- `env.sh` and a `lib/common.sh` with a `PRIV_CMD` elevation shim (`admin` preferred, `sudo` fallback; host package installation only, never inside VMs).
+- `terraform-local.sh` + `terraform/floci_override.tf`: runs the lab foundation against Floci on a throwaway copy.
+- `bridge/cloudtrail_to_eventbridge.py`: forwards Floci CloudTrail `LookupEvents` history to EventBridge and emits synthetic console-login events; unit tests in `playground/podman/tests/`.
+- `vms/`: rootless QEMU/KVM cloud-init VM lifecycle (Ubuntu 24.04/22.04, Debian 12) with checksum-verified downloads and no admin/sudo.
+
+### Lab fixes found while testing against Floci
+- Converted the operator IAM policy from an inline user policy to a customer-managed policy (`aws_iam_policy` + `aws_iam_user_policy_attachment`), avoiding the 2,048-byte inline limit and keeping least-privilege policy growth safe.
+
 ## 0.1.0 — 2026-12-30
 
 Initial build through Phase 5.

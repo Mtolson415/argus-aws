@@ -180,12 +180,21 @@ resource "aws_iam_user" "operator" {
   }
 }
 
-resource "aws_iam_user_policy" "operator" {
+# Customer-managed policy (6,144-character limit) instead of an inline user policy
+# (2,048-character limit), keeping the operator policy well clear of IAM size limits.
+resource "aws_iam_policy" "operator" {
   count = local.operator_count
 
-  name   = "oob-operator-least-privilege"
-  user   = aws_iam_user.operator[0].name
-  policy = data.aws_iam_policy_document.operator.json
+  name        = "oob-operator-least-privilege"
+  description = "Least-privilege operator policy for the OOB lab host"
+  policy      = data.aws_iam_policy_document.operator.json
+}
+
+resource "aws_iam_user_policy_attachment" "operator" {
+  count = local.operator_count
+
+  user       = aws_iam_user.operator[0].name
+  policy_arn = aws_iam_policy.operator[0].arn
 }
 
 # Explicit deny unless the caller authenticated with MFA. BoolIfExists matches when the

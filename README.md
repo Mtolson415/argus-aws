@@ -96,6 +96,8 @@ scripts/
   attack/                  Own-account attack simulations (01-05 scripts, 06 manual, HID sim)
   operator_port_forward.sh SSM port-forward helper
   teardown.sh, empty_bucket.py
+playground/podman/         Rootless Podman local AWS playground: installer, Floci + GUI consoles,
+                           Terraform override, CloudTrail→EventBridge bridge, rootless QEMU/KVM VMs
 docs/                      Architecture, threat model, ADRs, runbook, cost, detections, writeup, evidence
 tests/                     42 unit tests (pytest) for handlers, correlator, Sigma structure
 ```
@@ -126,6 +128,24 @@ cdk deploy
 Then follow [`docs/runbook.md`](docs/runbook.md) to set up the operator, connect to the mock PiKVM over mTLS, run the attack simulations, and capture evidence.
 
 Tear down with `scripts/teardown.sh` (destroys the CDK stack first, empties the Object-Locked bucket with GOVERNANCE bypass, then destroys Terraform).
+
+### Local playground — rootless Podman, no AWS account
+
+`playground/podman/` installs and runs a local AWS playground with **rootless Podman only**:
+
+```bash
+cd playground/podman
+./install.sh --yes              # pulls pinned images, installs user tools, starts Floci + GUIs, verifies
+./gui.sh                        # opens the portal / Floci Web Console / DynamoDB Admin
+./terraform-local.sh apply      # runs the lab's Terraform foundation against Floci
+./vms/up-vm.sh lab-ubuntu       # boots a real cloud-init Ubuntu VM via rootless QEMU/KVM
+```
+
+It ships a **web GUI** (Floci Console + DynamoDB Admin + a local portal), a CloudTrail→EventBridge bridge for
+the CDK detections, own-account attack-simulation compatibility, and rootless QEMU/KVM VMs for real Linux
+security practice. Host elevation (`PRIV_CMD=admin`, falling back to `sudo`) is used only to install missing
+host packages; VMs never use it. Full details, verified behavior and known Floci rootless limits:
+[`playground/podman/README.md`](playground/podman/README.md).
 
 ---
 

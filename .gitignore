@@ -21,6 +21,10 @@ __pycache__/
 *.pyc
 .pytest_cache/
 
+# Local playground (generate from config.env.example)
+playground/podman/config.env
+playground/podman/bridge-state.json
+
 # Operator material (never commit certs, keys, or local evidence)
 *.pem
 *.key

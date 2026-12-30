@@ -1,0 +1,31 @@
+# Pinned tool and image versions for the rootless Podman local AWS playground.
+# Source this file from shell scripts; it is not a standalone script.
+# shellcheck shell=bash
+
+FLOCI_VERSION="2.7.0"
+FLOCI_UI_VERSION="0.11.0"
+DYNAMODB_ADMIN_VERSION="5.3.4"
+NGINX_VERSION="1.30.9-alpine"
+
+FLOCI_IMAGE="docker.io/floci/floci:${FLOCI_VERSION}"
+FLOCI_UI_IMAGE="docker.io/floci/floci-ui:${FLOCI_UI_VERSION}"
+DYNAMODB_ADMIN_IMAGE="docker.io/aaronshaf/dynamodb-admin:${DYNAMODB_ADMIN_VERSION}"
+PORTAL_IMAGE="docker.io/library/nginx:${NGINX_VERSION}"
+
+# Optional images (pulled with --extras / --soc).
+EXTRA_IMAGES=(
+  "docker.io/localemu/localemu:1.4.0"
+  "docker.io/motoserver/moto:5.2.7"
+)
+SOC_IMAGES=(
+  "docker.io/opensearchproject/opensearch:2.19.9"
+  "docker.io/opensearchproject/opensearch-dashboards:2.19.9"
+  "docker.io/grafana/grafana:12.4.18"
+  "docker.io/grafana/loki:3.6.24"
+)
+
+# User-level tool versions (installed under $OOB_DATA_DIR / ~/.local).
+SIGMA_CLI_VERSION="4.2.0"
+MOTO_VERSION="5.2.7"
+CDK_VERSION="2.1153.0"
+TERRAFORM_VERSION="1.17.3"
